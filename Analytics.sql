@@ -107,6 +107,160 @@ Challenge: Display the sales trend, grouping by month, return current_month sale
 -- window lag
 
 
+SELECT
+	year,
+	month,
+	total_sales AS current_month_sale,
+	LAG(total_sales, 1) OVER(ORDER BY year, month) AS last_month_sale
+FROM
+(
+SELECT 
+	EXTRACT(MONTH from order_date) AS month,
+	EXTRACT(YEAR from order_date) AS year,
+	ROUND(SUM(oi.total_sales::numeric),2) AS total_sales
+FROM orders  as o
+INNER JOIN order_items AS oi
+USING(order_id)
+WHERE order_date >= CURRENT_DATE - INTERVAL '2 year'
+GROUP BY 1,2
+ORDER BY 2,1) AS t1
 
+
+
+/*
+5. Customers with No Purchases
+Find customers who have registered but never placed an order.
+Challenge: List customer details and the time since their registration.
+*/
+
+SELECT 
+	 DISTINCT c.customer_id ,
+	 c.first_name,
+	 c.last_name
+FROM customers AS c
+LEFT JOIN orders AS o
+ON o.customer_id=c.customer_id
+WHERE o.order_id IS NULL
+
+
+
+/*
+6. Least-Selling Categories by State
+Identify the least-selling product category for each state.
+Challenge: Include the total sales for that category within each state.
+*/
+SELECT 
+	category,
+	state,
+	total_sales
+FROM( 
+SELECT 
+	ct.category_name AS category,
+	cust.state AS state,
+	SUM(oit.total_sales) AS total_sales,
+	RANK() OVER(PARTITION BY cust.state ORDER BY SUM(oit.total_sales) ASC) AS rank
+FROM category AS ct
+JOIN products as pt
+ON pt.category_id=ct.category_id
+JOIN order_items as oit
+ON oit.product_id=pt.product_id
+JOIN orders as ot
+ON ot.order_id=oit.order_id
+JOIN customers as cust
+ON cust.customer_id=ot.customer_id
+GROUP BY 1,2) AS T1
+WHERE rank = 1
+GROUP BY 1,2,3;
+
+
+
+/*
+7. Customer Lifetime Value (CLTV)
+Calculate the total value of orders placed by each customer over their lifetime.
+Challenge: Rank customers based on their CLTV.
+*/
+
+SELECT 
+	ot.customer_id,
+	ROUND(SUM(oit.total_sales)::numeric,2) AS CLTV,
+	DENSE_RANK() OVER(ORDER BY SUM(oit.total_sales) DESC) AS rank
+FROM order_items AS oit
+JOIN orders AS ot
+ON ot.order_id=oit.order_id
+GROUP BY 1
+
+/*
+8. Inventory Stock Alerts
+Query products with stock levels below a certain threshold (e.g., less than 10 units).
+Challenge: Include last restock date and warehouse information.
+*/
+
+SELECT * FROM inventory
+WHERE stock<10
+
+
+
+/*
+9. Shipping Delays
+Identify orders where the shipping date is later than 3 days after the order date.
+Challenge: Include customer, order details, and delivery provider.
+*/
+
+SELECT 
+  ct.first_name,
+  ot.*,
+  (st.shipping_date - ot.order_date) AS delivery_time
+FROM shipping AS st
+JOIN orders AS ot
+  ON ot.order_id = st.order_id
+JOIN customers AS ct
+  ON ct.customer_id = ot.customer_id
+WHERE (st.shipping_date - ot.order_date) > 3;
+
+
+
+/*
+10. Payment Success Rate 
+Calculate the percentage of successful payments across all orders.
+Challenge: Include breakdowns by payment status (e.g., failed, pending).
+*/
+
+SELECT 
+	payment_status,
+	COUNT(*) AS total_count,
+	COUNT(*)::numeric/(SELECT COUNT(*) FROM orders)::numeric *100 AS total_orders
+FROM payments AS p
+JOIN orders AS o
+ON p.order_id = o.order_id
+GROUP BY 1
+
+
+
+/*
+11. Top Performing Sellers
+Find the top 5 sellers based on total sales value.
+Challenge: Include both successful and failed orders, and display their percentage of successful orders.
+*/
+
+SELECT 
+  T1.*,
+  successful_orders::numeric 
+  / (successful_orders + fail_orders) * 100 AS percentage_of_success
+FROM (
+  SELECT 
+    st.seller_id,
+    st.seller_name,
+    SUM(oit.total_sales) AS total_sales,
+    COUNT(CASE WHEN order_status = 'Completed' THEN 1 END) AS successful_orders,
+    COUNT(CASE WHEN order_status = 'Returned' THEN 1 END) AS fail_orders
+  FROM orders AS ot
+  JOIN order_items AS oit
+    ON oit.order_id = ot.order_id
+  JOIN sellers AS st 
+    ON st.seller_id = ot.seller_id
+  GROUP BY st.seller_id, st.seller_name
+  ORDER BY total_sales DESC
+  LIMIT 5
+) AS T1;
 
 
